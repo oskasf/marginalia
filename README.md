@@ -22,6 +22,8 @@ Select some text, leave a comment, and it shows up as a card in the margin. Co-a
 
 To mark how important a comment is, click the coloured dot on its card and pick High (red), Medium (amber), Low (green) or Normal (purple). The highlight in your text and the scrollbar mark change to match. You can also pick one while writing a new comment, or from **Set importance** in the hover popup.
 
+![Comments marked High, Medium and Low importance, with matching highlights, scrollbar marks and the importance picker open on a card](images/importance.png)
+
 ## Suggested edits
 
 To propose new wording instead of describing it, select the text and choose **Suggest edit on selection** from the right-click menu (or press Ctrl+K Ctrl+E, Cmd+K Cmd+E on a Mac). A card opens with a copy of the text: change it, optionally say why, and press Enter. With nothing selected, the whole line is copied, so you can add words anywhere in it. Clear the box to suggest deleting the text.
