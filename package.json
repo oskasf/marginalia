@@ -1,7 +1,7 @@
 {
   "name": "marginalia-comments",
   "displayName": "Marginalia: Overleaf-style comments for LaTeX",
-  "description": "Comment threads in the margin of your .tex files, stored in the repo so co-authors see them. Works with Markdown, code or any text file too.",
+  "description": "Comment threads and suggested edits in the margin of your .tex files, stored in the repo so co-authors see them. Works with Markdown, code or any text file too.",
   "keywords": [
     "latex",
     "tex",
@@ -10,9 +10,11 @@
     "review",
     "annotations",
     "academic",
-    "markdown"
+    "markdown",
+    "track changes",
+    "suggestions"
   ],
-  "version": "0.1.5",
+  "version": "0.1.9",
   "license": "MIT",
   "icon": "media/icon.png",
   "galleryBanner": {
@@ -49,6 +51,7 @@
   "activationEvents": [
     "workspaceContains:**/*.tex",
     "workspaceContains:**/.comments.jsonl",
+    "workspaceContains:**/*comments.jsonl",
     "onLanguage:latex",
     "onLanguage:tex"
   ],
@@ -61,6 +64,31 @@
       {
         "command": "marginalia.addOnSelection",
         "title": "Add comment on selection",
+        "category": "Marginalia"
+      },
+      {
+        "command": "marginalia.suggestOnSelection",
+        "title": "Suggest edit on selection",
+        "category": "Marginalia"
+      },
+      {
+        "command": "marginalia.accept",
+        "title": "Accept suggested edit",
+        "category": "Marginalia"
+      },
+      {
+        "command": "marginalia.reject",
+        "title": "Reject suggested edit",
+        "category": "Marginalia"
+      },
+      {
+        "command": "marginalia.acceptAll",
+        "title": "Accept all suggested edits in this file",
+        "category": "Marginalia"
+      },
+      {
+        "command": "marginalia.rejectAll",
+        "title": "Reject all suggested edits in this file",
         "category": "Marginalia"
       },
       {
@@ -107,6 +135,12 @@
         "command": "marginalia.addOnSelection",
         "key": "ctrl+k ctrl+m",
         "mac": "cmd+k cmd+m",
+        "when": "editorTextFocus && marginalia.enabledFile"
+      },
+      {
+        "command": "marginalia.suggestOnSelection",
+        "key": "ctrl+k ctrl+e",
+        "mac": "cmd+k cmd+e",
         "when": "editorTextFocus && marginalia.enabledFile"
       }
     ],
@@ -190,6 +224,56 @@
           "highContrast": "#4CAF50E6",
           "highContrastLight": "#2E7D32E6"
         }
+      },
+      {
+        "id": "marginalia.suggestDeleteForeground",
+        "description": "Text that a suggested edit removes.",
+        "defaults": {
+          "dark": "#F85149",
+          "light": "#CF222E",
+          "highContrast": "#F85149",
+          "highContrastLight": "#CF222E"
+        }
+      },
+      {
+        "id": "marginalia.suggestDeleteBackground",
+        "description": "Background of text that a suggested edit removes.",
+        "defaults": {
+          "dark": "#F8514926",
+          "light": "#CF222E1A",
+          "highContrast": "#F8514926",
+          "highContrastLight": "#CF222E1A"
+        }
+      },
+      {
+        "id": "marginalia.suggestInsertForeground",
+        "description": "Text that a suggested edit adds, shown after the text it replaces.",
+        "defaults": {
+          "dark": "#3FB950",
+          "light": "#1A7F37",
+          "highContrast": "#3FB950",
+          "highContrastLight": "#1A7F37"
+        }
+      },
+      {
+        "id": "marginalia.suggestInsertBackground",
+        "description": "Background of text that a suggested edit adds.",
+        "defaults": {
+          "dark": "#3FB95026",
+          "light": "#1A7F371A",
+          "highContrast": "#3FB95026",
+          "highContrastLight": "#1A7F371A"
+        }
+      },
+      {
+        "id": "marginalia.suggestOverviewRuler",
+        "description": "Scrollbar mark for a suggested edit.",
+        "defaults": {
+          "dark": "#3FB950E6",
+          "light": "#1A7F37E6",
+          "highContrast": "#3FB950E6",
+          "highContrastLight": "#1A7F37E6"
+        }
       }
     ],
     "viewsContainers": {
@@ -255,6 +339,26 @@
           "when": "marginalia.enabledFile"
         },
         {
+          "command": "marginalia.suggestOnSelection",
+          "when": "marginalia.enabledFile"
+        },
+        {
+          "command": "marginalia.accept",
+          "when": "marginalia.enabledFile"
+        },
+        {
+          "command": "marginalia.reject",
+          "when": "marginalia.enabledFile"
+        },
+        {
+          "command": "marginalia.acceptAll",
+          "when": "marginalia.enabledFile"
+        },
+        {
+          "command": "marginalia.rejectAll",
+          "when": "marginalia.enabledFile"
+        },
+        {
           "command": "marginalia.enableFileType",
           "when": "resourceScheme == file && !marginalia.enabledFile"
         },
@@ -286,6 +390,11 @@
           "group": "navigation"
         },
         {
+          "command": "marginalia.suggestOnSelection",
+          "when": "marginalia.enabledFile",
+          "group": "navigation"
+        },
+        {
           "command": "marginalia.enableFileType",
           "when": "resourceScheme == file && !marginalia.enabledFile",
           "group": "navigation"
@@ -309,7 +418,12 @@
         "marginalia.root": {
           "type": "string",
           "default": "",
-          "description": "Folder that holds .comments.jsonl and that comment file paths are relative to. Empty means the git root of the workspace folder, or the workspace folder if there is none."
+          "description": "Folder that holds the comments file and that comment file paths are relative to. Empty means the git root of the workspace folder, or the workspace folder if there is none."
+        },
+        "marginalia.commentsFile": {
+          "type": "string",
+          "default": ".comments.jsonl",
+          "markdownDescription": "Where comments are saved, such as `.marginalia/comments.jsonl`. A relative path is inside the comments root (`#marginalia.root#`), and folders are created as needed. When you change it, Marginalia offers to move the comments already saved."
         },
         "marginalia.author": {
           "type": "string",
