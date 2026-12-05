@@ -113,4 +113,17 @@ function toPos(text, offset, starts = lineStarts(text)) {
   return { line: lo, character: offset - starts[lo] };
 }
 
-module.exports = { squash, makeAnchor, findAnchor, lineStarts, toPos };
+// The part of old that next changes, widened to whole words so it reads well: old.slice(start, end) becomes insert
+function changeOf(old, next) {
+  const max = Math.min(old.length, next.length);
+  let a = 0;
+  while (a < max && old[a] === next[a]) a++;
+  let b = 0;
+  while (b < max - a && old[old.length - 1 - b] === next[next.length - 1 - b]) b++;
+  const word = (c) => c !== undefined && /[\p{L}\p{N}_]/u.test(c);
+  while (a > 0 && word(old[a - 1]) && (word(old[a]) || word(next[a]))) a--;
+  while (b > 0 && word(old[old.length - b]) && (word(old[old.length - b - 1]) || word(next[next.length - b - 1]))) b--;
+  return { start: a, end: old.length - b, insert: next.slice(a, next.length - b) };
+}
+
+module.exports = { squash, makeAnchor, findAnchor, lineStarts, toPos, changeOf };

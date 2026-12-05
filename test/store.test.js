@@ -89,3 +89,38 @@ test('append adds a missing newline before the new line', () => {
   assert.strictEqual(lines.length, 2);
   assert.strictEqual(parse(lines.join('\n')).get('h1').messages.length, 1);
 });
+
+test('reads importance from a new thread and from later changes, ignoring unknown levels', () => {
+  const threads = parse(
+    [
+      '{"t":"thread","id":"a1","file":"x.tex","exact":"one","text":"hi","importance":"high"}',
+      '{"t":"thread","id":"b2","file":"x.tex","exact":"two","text":"hi"}',
+      '{"t":"thread","id":"c3","file":"x.tex","exact":"three","text":"hi","importance":"urgent"}',
+      '{"t":"importance","id":"b2","level":"low"}',
+      '{"t":"importance","id":"a1","level":""}',
+      '{"t":"importance","id":"nope","level":"high"}',
+    ].join('\n')
+  );
+  assert.deepStrictEqual([...threads.values()].map((t) => [t.id, t.importance]), [['a1', ''], ['b2', 'low'], ['c3', '']]);
+});
+
+test('reads suggested edits, and whether they were accepted or rejected', () => {
+  const threads = parse(
+    [
+      '{"file":"x.tex","exact":"colour","suggest":"color","author":"Claude"}',
+      '{"t":"thread","id":"d1","file":"x.tex","exact":"very","suggest":""}',
+      '{"t":"thread","id":"c1","file":"x.tex","exact":"plain","text":"hi","suggest":3}',
+      '{"t":"status","id":"d1","resolved":true,"outcome":"accepted"}',
+      '{"t":"status","id":"c1","resolved":true,"outcome":"rejected"}',
+    ].join('\n')
+  );
+  const [llm, del, plain] = [...threads.values()];
+  assert.strictEqual(llm.suggest, 'color');
+  assert.deepStrictEqual(llm.messages.map((m) => [m.author, m.text]), [['Claude', '']], 'a suggestion without a note keeps its author');
+  assert.strictEqual(del.suggest, '', 'an empty suggestion deletes the text');
+  assert.strictEqual(del.outcome, 'accepted');
+  assert.strictEqual(plain.suggest, undefined, 'a suggestion that is not text makes a plain comment');
+  assert.strictEqual(plain.outcome, '', 'a plain comment has no outcome');
+  const reopened = parse('{"t":"thread","id":"r1","file":"x.tex","exact":"a","suggest":"b"}\n{"t":"status","id":"r1","resolved":true,"outcome":"rejected"}\n{"t":"status","id":"r1","resolved":false}');
+  assert.deepStrictEqual([reopened.get('r1').resolved, reopened.get('r1').outcome], [false, '']);
+});

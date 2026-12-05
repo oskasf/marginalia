@@ -5,12 +5,16 @@ const saved = vscode.getState() || {};
 const drafts = saved.drafts || {};
 let composeKey = saved.composeKey || null;
 let resolvedOpen = saved.resolvedOpen || false;
+let composeLevel = saved.composeLevel || '';
 let scope = saved.scope || 'file'; // 'file' shows only the comments on the file open in the editor, 'all' shows every file
+let picking = null; // id of the card whose importance choices are showing
+const LEVELS = [['high', 'High'], ['medium', 'Medium'], ['low', 'Low'], ['', 'Normal']];
+const levelName = (level) => (LEVELS.find(([l]) => l === level) || LEVELS[3])[1];
 let composing = false;
 let deferred = false;
 let pressed = false; // a mouse button is down in the panel, so redrawing now would swallow the click
 let lastBox = null; // the reply box that last had focus, to give it back when VS Code refocuses the panel
-const save = () => vscode.setState({ drafts, composeKey, resolvedOpen, scope });
+const save = () => vscode.setState({ drafts, composeKey, resolvedOpen, composeLevel, scope });
 
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
@@ -29,43 +33,88 @@ const ago = (ts) => {
   return new Date(ts).toLocaleDateString();
 };
 
+// a row of coloured buttons, one per importance, that calls choose with the picked one
+function makeLevels(current, choose) {
+  const row = el('div', 'levels');
+  row.setAttribute('role', 'group');
+  row.setAttribute('aria-label', 'Importance');
+  for (const [level, label] of LEVELS) {
+    const button = el('button', 'level' + (level === current ? ' on' : ''));
+    button.append(el('span', 'dot imp-' + (level || 'normal')), label);
+    button.setAttribute('aria-pressed', String(level === current));
+    button.dataset.level = level;
+    button.dataset.focus = 'importance';
+    button.addEventListener('click', (e) => {
+      e.stopPropagation();
+      choose(level);
+    });
+    row.append(button);
+  }
+  return row;
+}
+
 const fit = (box) => {
   box.style.height = 'auto';
   box.style.height = box.scrollHeight + 2 + 'px';
 };
 
 function makeCard(c) {
-  const card = el('div', 'card' + (c.resolved ? ' resolved' : '') + (c.id === state.activeId ? ' active' : '') + (drafts[c.id] ? ' hasdraft' : ''));
+  const card = el('div', 'card imp-' + (c.importance || 'normal') + (c.resolved ? ' resolved' : '') + (c.id === state.activeId ? ' active' : '') + (drafts[c.id] ? ' hasdraft' : ''));
   card.dataset.id = c.id;
   const first = c.messages[0] || { author: 'unknown', text: '' };
 
   const head = el('div', 'head');
-  head.append(el('span', 'author', first.author), el('span', 'meta', ago(first.ts)), el('span', 'spacer'));
+  const dot = el('button', 'dot imp-' + (c.importance || 'normal'));
+  dot.title = `Importance: ${levelName(c.importance)}. Click to change`;
+  dot.setAttribute('aria-label', dot.title);
+  dot.setAttribute('aria-expanded', String(picking === c.id));
+  dot.dataset.focus = 'importance';
+  dot.addEventListener('click', (e) => {
+    e.stopPropagation();
+    picking = picking === c.id ? null : c.id;
+    draw();
+  });
+  const suggestion = !!c.change;
+  head.append(dot, el('span', 'author', first.author), el('span', 'meta', ago(first.ts)), el('span', 'spacer'));
+  if (c.outcome) head.append(el('span', 'outcome ' + c.outcome, c.outcome === 'accepted' ? 'Accepted' : 'Rejected'));
   if (c.line >= 0) head.append(el('span', 'meta', 'L' + (c.line + 1)));
-  for (const [label, className, title, message] of [
-    ['Delete', 'link del', 'Delete this comment and its replies', { type: 'delete', id: c.id }],
-    c.resolved
-      ? ['Reopen', 'link', 'Mark this comment as open again', { type: 'resolve', id: c.id, resolved: false }]
-      : ['Resolve', 'link', 'Mark this comment as resolved', { type: 'resolve', id: c.id, resolved: true }],
-  ]) {
+  const actions = [['Delete', 'link del', suggestion ? 'Delete this suggested edit and its replies' : 'Delete this comment and its replies', { type: 'delete', id: c.id }]];
+  // an accepted edit is already in the file, so it is not reopened
+  if (c.resolved && c.outcome !== 'accepted') actions.push(['Reopen', 'link', suggestion ? 'Show this suggested edit again' : 'Mark this comment as open again', { type: 'resolve', id: c.id, resolved: false }]);
+  if (!c.resolved && suggestion) {
+    actions.push(['Reject', 'link', 'Discard this edit and leave the text as it is', { type: 'decide', id: c.id, outcome: 'rejected' }]);
+    actions.push(['Accept', 'link accept', 'Put the suggested text in the file', { type: 'decide', id: c.id, outcome: 'accepted' }]);
+  }
+  if (!c.resolved && !suggestion) actions.push(['Resolve', 'link', 'Mark this comment as resolved', { type: 'resolve', id: c.id, resolved: true }]);
+  for (const [label, className, title, message] of actions) {
     const button = el('button', className, label);
     button.title = title;
-    button.dataset.focus = message.type;
+    button.dataset.focus = message.type + (message.outcome || '');
     button.addEventListener('click', (e) => {
       e.stopPropagation();
       vscode.postMessage(message);
     });
     head.append(button);
   }
-  const quote = el('div', 'quote', c.exact);
+  const quote = suggestion ? makeChange(c.change) : el('div', 'quote', c.exact);
   quote.tabIndex = 0;
   quote.dataset.focus = 'quote';
   quote.setAttribute('role', 'button');
-  quote.setAttribute('aria-label', 'Go to commented text: ' + c.exact);
-  card.append(head, quote);
+  quote.setAttribute('aria-label', (suggestion ? 'Go to suggested edit: ' : 'Go to commented text: ') + quote.textContent);
+  card.append(head);
+  if (picking === c.id) {
+    card.append(
+      makeLevels(c.importance || '', (level) => {
+        picking = null;
+        vscode.postMessage({ type: 'importance', id: c.id, level });
+        draw();
+      })
+    );
+  }
+  card.append(quote);
 
-  if (c.status === 'edited') card.append(el('div', 'note', 'Text changed since this comment'));
-  if (c.status === 'detached') card.append(el('div', 'note warn', 'Text not found in the file'));
+  if (c.status === 'edited' && !c.resolved) card.append(el('div', 'note', suggestion ? 'Text changed since this edit was suggested' : 'Text changed since this comment'));
+  if (c.status === 'detached' && c.outcome !== 'accepted') card.append(el('div', 'note warn', 'Text not found in the file'));
   if (first.text) card.append(el('div', 'body', first.text));
   for (const m of c.messages.slice(1)) {
     const reply = el('div', 'reply');
@@ -76,7 +125,7 @@ function makeCard(c) {
   const box = el('textarea', 'replybox');
   box.rows = 1;
   box.placeholder = 'Reply (Enter to send)';
-  box.setAttribute('aria-label', 'Reply to the comment by ' + first.author);
+  box.setAttribute('aria-label', (suggestion ? 'Reply to the suggested edit by ' : 'Reply to the comment by ') + first.author);
   box.value = drafts[c.id] || '';
   box.dataset.replyFor = c.id;
   card.append(box);
@@ -85,16 +134,56 @@ function makeCard(c) {
   return card;
 }
 
+// what a suggested edit removes, struck through, and what it adds
+function makeChange(change) {
+  const box = el('div', 'quote change');
+  const flat = (text) => text.replace(/\s+/g, ' ').trim();
+  if (!flat(change.removed) && !flat(change.inserted)) {
+    box.append(el('span', '', 'Whitespace change'));
+    return box;
+  }
+  if (flat(change.before || '')) box.append(el('span', 'context', '\u2026' + flat(change.before)), ' ');
+  if (flat(change.removed)) box.append(el('del', '', flat(change.removed)));
+  if (flat(change.removed) && flat(change.inserted)) box.append(' ');
+  if (flat(change.inserted)) box.append(el('ins', '', flat(change.inserted)));
+  if (flat(change.after || '')) box.append(' ', el('span', 'context', flat(change.after) + '\u2026'));
+  return box;
+}
+
 function makeCompose(c) {
-  const card = el('div', 'card compose active');
+  const suggesting = c.suggest !== undefined;
+  const card = el('div', 'card compose active imp-' + (composeLevel || 'normal'));
   const head = el('div', 'head');
-  head.append(el('span', 'author', 'New comment'), el('span', 'spacer'), el('span', 'meta', c.file + ' · L' + (c.line + 1)));
-  card.append(head, el('div', 'quote', c.exact));
+  head.append(el('span', 'author', suggesting ? 'Suggest edit' : 'New comment'), el('span', 'spacer'), el('span', 'meta', c.file + ' · L' + (c.line + 1)));
+  // updated in place, so the comment being typed keeps its focus
+  const levels = makeLevels(composeLevel, (level) => {
+    composeLevel = level;
+    save();
+    card.className = 'card compose active imp-' + (level || 'normal');
+    for (const button of levels.children) {
+      button.classList.toggle('on', button.dataset.level === level);
+      button.setAttribute('aria-pressed', String(button.dataset.level === level));
+    }
+    box.focus();
+  });
+  card.append(head, levels);
+  if (!suggesting) card.append(el('div', 'quote', c.exact));
+
+  // a suggested edit is typed over a copy of the selected text
+  const edit = el('textarea', 'replybox suggestbox');
+  if (suggesting) {
+    edit.rows = 2;
+    edit.placeholder = 'Leave empty to suggest deleting the text';
+    edit.setAttribute('aria-label', 'Suggested text');
+    edit.value = drafts.suggest ?? c.suggest;
+    edit.dataset.replyFor = 'suggest';
+    card.append(el('div', 'label', 'Replace with'), edit);
+  }
 
   const box = el('textarea', 'replybox');
-  box.rows = 2;
-  box.placeholder = 'Write a comment (Enter to post, Esc to cancel)';
-  box.setAttribute('aria-label', 'New comment');
+  box.rows = suggesting ? 1 : 2;
+  box.placeholder = suggesting ? 'Why (optional). Enter to post, Esc to cancel' : 'Write a comment (Enter to post, Esc to cancel)';
+  box.setAttribute('aria-label', suggesting ? 'Reason for the suggested edit' : 'New comment');
   box.value = drafts.new || '';
   box.dataset.replyFor = 'new';
   card.append(box);
@@ -133,14 +222,27 @@ root.addEventListener('keydown', (e) => {
     vscode.postMessage({ type: 'go', id: target.closest('.card').dataset.id });
   }
   if (!id) return;
-  if (e.key === 'Escape' && id !== 'new') target.blur();
-  if (e.key === 'Escape' && id === 'new') {
+  const inCompose = id === 'new' || id === 'suggest';
+  if (e.key === 'Escape' && !inCompose) target.blur();
+  if (e.key === 'Escape' && inCompose) {
     delete drafts.new;
+    delete drafts.suggest;
+    composeLevel = '';
     save();
     vscode.postMessage({ type: 'cancel' });
   }
   if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
   e.preventDefault();
+  if (inCompose && state.compose && state.compose.suggest !== undefined) {
+    const suggest = root.querySelector('textarea[data-reply-for="suggest"]').value;
+    const note = root.querySelector('textarea[data-reply-for="new"]').value.trim();
+    // the suggested text stays in drafts until the card closes, so it is still there if it cannot be saved
+    vscode.postMessage({ type: 'create', text: note, suggest, importance: composeLevel || undefined });
+    delete drafts.new;
+    composeLevel = '';
+    save();
+    return;
+  }
   const text = target.value.trim();
   if (!text) return;
   delete drafts[id];
@@ -148,7 +250,11 @@ root.addEventListener('keydown', (e) => {
   target.closest('.card').classList.remove('hasdraft');
   target.value = '';
   fit(target);
-  vscode.postMessage(id === 'new' ? { type: 'create', text } : { type: 'reply', id, text });
+  vscode.postMessage(id === 'new' ? { type: 'create', text, importance: composeLevel || undefined } : { type: 'reply', id, text });
+  if (id === 'new') {
+    composeLevel = '';
+    save();
+  }
 });
 
 function markActive(scroll) {
@@ -170,14 +276,19 @@ function draw() {
 
   const key = state.compose ? [state.compose.file, state.compose.line, state.compose.exact].join('|') : null;
   const freshCompose = key !== null && key !== composeKey;
-  if (freshCompose) delete drafts.new;
+  if (freshCompose) {
+    delete drafts.new;
+    delete drafts.suggest;
+    composeLevel = '';
+  }
   if (key !== composeKey) {
     composeKey = key;
     save();
   }
   if (state.compose) root.append(makeCompose(state.compose));
   if (!state.cards.length && !state.compose) {
-    root.append(el('div', 'empty', `No comments yet. Select text in a .tex file and press ${/Mac/.test(navigator.platform) ? 'Cmd+K Cmd+M' : 'Ctrl+K Ctrl+M'}, or right-click and choose "Add comment on selection". For other files, such as Markdown, right-click in one and choose "Enable comments for this file type".`));
+    const mac = /Mac/.test(navigator.platform);
+    root.append(el('div', 'empty', `No comments yet. Select text in a .tex file and press ${mac ? 'Cmd+K Cmd+M' : 'Ctrl+K Ctrl+M'}, or right-click and choose "Add comment on selection". To propose new wording instead, press ${mac ? 'Cmd+K Cmd+E' : 'Ctrl+K Ctrl+E'} or choose "Suggest edit on selection". For other files, such as Markdown, right-click in one and choose "Enable comments for this file type".`));
   }
 
   const here = state.file;
@@ -216,7 +327,22 @@ function draw() {
   let lastFile = null;
   for (const c of cards.filter((x) => !x.resolved)) {
     if (c.file !== lastFile) {
-      root.append(el('div', 'file', c.file));
+      const row = el('div', 'file');
+      row.append(el('span', 'name', c.file));
+      // with several suggested edits in a file they can be settled at once
+      const edits = cards.filter((x) => x.file === c.file && x.change && !x.resolved).length;
+      if (edits > 1) {
+        for (const [label, outcome, title] of [
+          ['Reject all', 'rejected', `Discard all ${edits} suggested edits in this file`],
+          ['Accept all', 'accepted', `Put all ${edits} suggested edits in this file`],
+        ]) {
+          const button = el('button', 'link', label);
+          button.title = title;
+          button.addEventListener('click', () => vscode.postMessage({ type: 'decideAll', file: c.file, outcome }));
+          row.append(button);
+        }
+      }
+      root.append(row);
       lastFile = c.file;
     }
     root.append(makeCard(c));
@@ -246,8 +372,8 @@ function draw() {
   for (const box of root.querySelectorAll('textarea')) {
     if (box.value) fit(box);
   }
-  let target = state.focus || (freshCompose ? 'new' : focused);
-  if (target === 'new' && !state.compose) target = state.activeId;
+  let target = state.focus || (freshCompose ? (state.compose.suggest !== undefined ? 'suggest' : 'new') : focused);
+  if ((target === 'new' || target === 'suggest') && !state.compose) target = state.activeId;
   const box = target && root.querySelector(`textarea[data-reply-for="${CSS.escape(target)}"]`);
   if (box) {
     box.focus();

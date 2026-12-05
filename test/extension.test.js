@@ -31,12 +31,17 @@ async function setup(tweak) {
   const { vscode, seen } = fake;
   const makeDoc = (text, scheme = 'file') => ({
     uri: { scheme, fsPath: mainPath, toString: () => scheme + '://' + mainPath },
-    getText: () => text,
+    getText: (r) => (r ? sliceByRange(text, r) : text),
     offsetAt: (p) => text.split('\n').slice(0, p.line).reduce((n, l) => n + l.length + 1, 0) + p.character,
     lineAt: (n) => ({ range: new Range(n, 0, n, text.split('\n')[n].length) }),
   });
   const editor = { document: makeDoc(original), selection: new Range(0, 0, 0, 0), marks: [] };
-  editor.setDecorations = (type, ranges) => (editor.marks = ranges);
+  const styles = new Map();
+  editor.setDecorations = (type, ranges) => {
+    styles.set(type, ranges);
+    editor.marks = [...styles.values()].flat();
+    editor.styles = styles;
+  };
   vscode.workspace.textDocuments.push(editor.document);
   vscode.window.visibleTextEditors.push(editor);
   vscode.window.activeTextEditor = editor;
@@ -126,7 +131,7 @@ test('hovering commented text shows the comment with Resolve and Reply links', a
   assert.match(popup.value, /\(command:marginalia\.resolve\?%5B%22a1%22%5D\)/);
   assert.match(popup.value, /\(command:marginalia\.reply\?%5B%22a1%22%5D\)/);
   assert.ok(popup.supportThemeIcons);
-  assert.deepStrictEqual(popup.isTrusted.enabledCommands, ['marginalia.resolve', 'marginalia.reply'], 'the popup can only run those two commands');
+  assert.deepStrictEqual(popup.isTrusted.enabledCommands, ['marginalia.resolve', 'marginalia.reply', 'marginalia.setImportance', 'marginalia.accept', 'marginalia.reject'], 'the popup can only run those commands');
   assert.strictEqual(h.hoverAt(0, 3), undefined, 'text without a comment shows nothing');
   assert.match(h.hoverAt(2, 20).contents[0].value, /Claude \(LLM\)/);
   assert.strictEqual(h.hoverAt(1, 10, h.makeDoc(original, 'git')), undefined, 'a git diff of the same file shows nothing');
@@ -416,6 +421,77 @@ test('a comment whose text is deleted comes back when new text is typed in its p
   assert.strictEqual(sliceByRange(text, h.editor.marks[0]), 'Citations rise.');
 });
 
+// Types text one key at a time at offset, the way VS Code reports each keystroke
+const typeAt = (edit, offset, text) => {
+  let out;
+  for (let i = 0; i < text.length; i++) out = edit([{ rangeOffset: offset + i, rangeLength: 0, text: text[i] }]);
+  return out;
+};
+
+test('typing new wording over the selected commented text, one key at a time, keeps the comment on all of it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = await setup();
+  const edit = typer(h, t);
+  const offset = h.editor.document.getText().indexOf(sentence);
+  edit([replace(h, sentence, 'C')]);
+  const text = typeAt(edit, offset + 1, 'itations rise.');
+  assert.strictEqual(sliceByRange(text, h.editor.marks[0]), 'Citations rise.');
+  h.seen.events.save(h.editor.document);
+  assert.strictEqual(h.storedEvents().filter((e) => e.t === 'anchor').pop().exact, 'Citations rise.');
+});
+
+test('deleting the commented text key by key and typing new wording keeps the comment on the new wording', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = await setup();
+  const edit = typer(h, t);
+  const offset = h.editor.document.getText().indexOf(sentence);
+  for (let i = sentence.length - 1; i >= 0; i--) edit([{ rangeOffset: offset + i, rangeLength: 1, text: '' }]);
+  assert.strictEqual(h.card('a1').status, 'detached');
+  const text = typeAt(edit, offset, 'Citations rise.');
+  assert.strictEqual(h.card('a1').status, 'edited');
+  assert.strictEqual(sliceByRange(text, h.editor.marks[0]), 'Citations rise.');
+});
+
+test('retyping a selection wider than the commented text, words around it included, keeps the comment on what is typed', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = await setup();
+  const edit = typer(h, t);
+  const wide = original.slice(0, original.indexOf(sentence) + sentence.length);
+  edit([replace(h, wide, '\n')]);
+  const text = typeAt(edit, 1, 'A new opening.');
+  assert.strictEqual(sliceByRange(text, h.editor.marks[0]), 'A new opening.');
+});
+
+test('once the new wording is typed, text typed after it elsewhere first is not added to the comment', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = await setup();
+  const edit = typer(h, t);
+  const offset = h.editor.document.getText().indexOf(sentence);
+  edit([replace(h, sentence, '')]);
+  typeAt(edit, offset, 'Citations rise.');
+  edit([{ rangeOffset: 0, rangeLength: 0, text: 'Title. ' }]);
+  const text = edit([{ rangeOffset: offset + 'Title. Citations rise.'.length, rangeLength: 0, text: ' Later.' }]);
+  assert.strictEqual(sliceByRange(text, h.editor.marks[0]), 'Citations rise.');
+});
+
+test('commented text that is cut and pasted elsewhere keeps its comment', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = await setup();
+  const edit = typer(h, t);
+  edit([replace(h, sentence + '\n', '')]);
+  const text = edit([{ rangeOffset: h.editor.document.getText().length, rangeLength: 0, text: '\n' + sentence }]);
+  assert.strictEqual(h.card('a1').status, 'exact');
+  assert.strictEqual(sliceByRange(text, h.editor.marks[0]), sentence);
+});
+
+test('a reload that rewrites the line holding a comment, with the commented text unchanged, keeps it on that text', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = await setup();
+  const text = typer(h, t)([replace(h, sentence, 'Before it. ' + sentence + ' After it.')]);
+  assert.strictEqual(h.card('a1').status, 'exact');
+  assert.strictEqual(sliceByRange(text, h.editor.marks[0]), sentence);
+});
+
 test('a comment is found by its text again when the file reloads in one piece, as after a git pull', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const h = await setup();
@@ -502,7 +578,7 @@ test('git is not run in an untrusted folder', async () => {
 
 test('without a folder open the commands explain why they do nothing and the views do not keep loading', async () => {
   const h = await setup((seen, vscode) => (vscode.workspace.workspaceFolders = undefined));
-  assert.deepStrictEqual(Object.keys(h.seen.handlers).sort(), ['addOnSelection', 'enableFileType', 'reload', 'reopen', 'reply', 'resolve', 'reveal'].map((n) => 'marginalia.' + n));
+  assert.deepStrictEqual(Object.keys(h.seen.handlers).sort(), ['accept', 'acceptAll', 'addOnSelection', 'enableFileType', 'reject', 'rejectAll', 'reload', 'reopen', 'reply', 'resolve', 'reveal', 'suggestOnSelection'].map((n) => 'marginalia.' + n));
   await h.seen.handlers['marginalia.addOnSelection']();
   assert.match(h.seen.infos[0], /open a folder/);
   assert.deepStrictEqual(h.tree.getChildren(), []);
@@ -530,4 +606,157 @@ test('closing the extension disposes what it created', async () => {
   const h = await setup();
   assert.ok(h.context.subscriptions.every((s) => typeof s.dispose === 'function'));
   for (const s of h.context.subscriptions) s.dispose();
+});
+
+test('importance set in the panel or the popup colours the highlight, card and tree, and is stored', async () => {
+  const h = await setup();
+  assert.strictEqual(h.card('a1').importance, '');
+  await h.send({ type: 'importance', id: 'a1', level: 'high' });
+  const { t, id, author, level } = h.storedEvents().pop();
+  assert.deepStrictEqual({ t, id, author, level }, { t: 'importance', id: 'a1', author: 'Tester', level: 'high' });
+  assert.strictEqual(h.card('a1').importance, 'high');
+  const style = (name) => [...h.editor.styles.keys()].find((s) => String(s.options.backgroundColor.id) === name);
+  assert.deepStrictEqual(h.editor.styles.get(style('marginalia.highImportanceBackground')).map((r) => sliceByRange(original, r)), [sentence]);
+  assert.deepStrictEqual(h.editor.styles.get(style('marginalia.highlightBackground')).map((r) => sliceByRange(original, r)), ['targeted grants matter']);
+  assert.strictEqual(h.tree.getTreeItem({ kind: 'thread', id: 'a1' }).iconPath.color.id, 'marginalia.highImportanceOverviewRuler');
+  assert.match(h.hoverAt(1, 10).contents[0].value, /High importance\]\(command:marginalia\.setImportance\?%5B%22a1%22%5D\)/);
+
+  const count = h.storedEvents().length;
+  await h.send({ type: 'importance', id: 'a1', level: 'high' });
+  await h.send({ type: 'importance', id: 'nope', level: 'low' });
+  assert.strictEqual(h.storedEvents().length, count, 'an unchanged level or a missing comment writes nothing');
+
+  h.seen.pickAnswer = (item) => item.level === 'low';
+  await h.seen.handlers['marginalia.setImportance']('a1');
+  assert.ok(h.seen.quickPick.items.some((item) => item.level === 'high' && /^\$\(check\)/.test(item.label)), 'the current level is ticked');
+  assert.strictEqual(h.card('a1').importance, 'low');
+  await h.send({ type: 'importance', id: 'a1', level: 'bogus' });
+  assert.strictEqual(h.card('a1').importance, '', 'anything else means normal');
+});
+
+test('a new comment can be given an importance as it is posted', async () => {
+  const h = await setup();
+  h.editor.selection = new Range(0, 13, 0, 27);
+  await h.seen.handlers['marginalia.addOnSelection']();
+  await h.send({ type: 'create', text: 'Check this', importance: 'medium' });
+  const added = h.storedEvents().find((e) => e.exact === 'funding shapes');
+  assert.strictEqual(added.importance, 'medium');
+  assert.strictEqual(h.card(added.id).importance, 'medium');
+  h.editor.selection = new Range(0, 0, 0, 8);
+  await h.seen.handlers['marginalia.addOnSelection']();
+  await h.send({ type: 'create', text: 'Fine', importance: 'whatever' });
+  assert.strictEqual(h.storedEvents().find((e) => e.exact === 'We study').importance, undefined);
+});
+
+// adds a suggested edit line to the store, as the marginalia-feedback skill or a person could write it, and reloads
+const suggest = async (h, line) => {
+  fs.appendFileSync(h.storePath, JSON.stringify({ file: 'main.tex', author: 'Claude', ...line }) + '\n');
+  await h.seen.handlers['marginalia.reload']();
+  return h.lastState().cards.find((c) => c.exact === line.exact).id;
+};
+const decorations = (h, kind) => [...h.editor.styles].find(([type]) => (kind === 'struck' ? type.options.textDecoration : type.options.overviewRulerColor?.id === 'marginalia.suggestOverviewRuler'))[1];
+
+test('a suggested edit written into the comments file shows the removed text struck through and the new text after it', async () => {
+  const h = await setup();
+  const id = await suggest(h, { exact: 'large increase', suggest: 'modest increase', text: 'Overstated.' });
+  assert.deepStrictEqual(decorations(h, 'struck').map((r) => sliceByRange(original, r)), ['large']);
+  const [add] = decorations(h, 'added');
+  assert.strictEqual(add.renderOptions.after.contentText, 'modest');
+  assert.deepStrictEqual(add.range.start, { line: 1, character: sentence.indexOf('large') + 5 });
+  const highlight = [...h.editor.styles].find(([type]) => type.options.backgroundColor?.id === 'marginalia.highlightBackground')[1];
+  assert.deepStrictEqual(highlight.map((r) => sliceByRange(original, r)), [sentence, 'targeted grants matter'], 'the suggestion is not highlighted like a comment');
+  assert.deepStrictEqual(h.card(id).change, { removed: 'large', inserted: 'modest', before: 'main estimate is a ', after: ' increase in citations for' }, 'with a few words on each side for the card');
+  assert.strictEqual(h.tree.getTreeItem({ kind: 'thread', id }).label, 'Replace "large" with "modest"');
+  const popup = h.hoverAt(1, sentence.indexOf('large') + 1).contents.map((md) => md.value).find((v) => v.includes('Overstated'));
+  assert.match(popup, /command:marginalia\.accept\?/);
+  assert.match(popup, /command:marginalia\.reject\?/);
+  assert.match(popup, /Remove ~~large~~, add \*\*modest\*\*/);
+  assert.match(popup, /Overstated\./);
+  assert.doesNotMatch(popup, /Resolve/);
+});
+
+test('accepting a suggested edit puts its text in the file and marks it accepted, and rejecting leaves the file alone', async () => {
+  const h = await setup();
+  const id = await suggest(h, { exact: 'large increase', suggest: 'modest increase' });
+  await h.seen.handlers['marginalia.accept'](id);
+  assert.strictEqual(h.seen.applied.length, 1);
+  const [{ range, text }] = h.seen.applied[0];
+  assert.strictEqual(sliceByRange(original, range), 'large increase');
+  assert.strictEqual(text, 'modest increase');
+  assert.ok(h.seen.revealed.length, 'the file is shown so the change can be seen and undone');
+  assert.deepStrictEqual(h.storedEvents().pop(), { ...h.storedEvents().pop(), t: 'status', id, resolved: true, outcome: 'accepted' });
+  assert.deepStrictEqual([h.card(id).resolved, h.card(id).outcome], [true, 'accepted']);
+  assert.strictEqual(h.tree.getTreeItem({ kind: 'thread', id }).contextValue, 'accepted', 'an accepted edit offers no Reopen');
+  assert.strictEqual(decorations(h, 'struck').length, 0);
+  await h.send({ type: 'decide', id, outcome: 'accepted' });
+  assert.strictEqual(h.seen.applied.length, 1, 'an edit is never applied twice');
+
+  const other = await suggest(h, { exact: 'targeted grants', suggest: 'grants' });
+  await h.send({ type: 'decide', id: other, outcome: 'rejected' });
+  assert.strictEqual(h.seen.applied.length, 1, 'rejecting does not touch the file');
+  assert.strictEqual(h.card(other).outcome, 'rejected');
+  assert.strictEqual(h.tree.getTreeItem({ kind: 'thread', id: other }).contextValue, 'resolved', 'a rejected edit can be reopened');
+  await h.send({ type: 'resolve', id: other, resolved: false });
+  assert.deepStrictEqual([h.card(other).resolved, h.card(other).outcome], [false, '']);
+  await h.send({ type: 'decide', id: 'a1', outcome: 'accepted' });
+  assert.strictEqual(h.card('a1').resolved, false, 'a plain comment cannot be accepted');
+});
+
+test('accepting asks first when the text changed since the edit was suggested, and skips one whose text is gone', async () => {
+  const h = await setup();
+  const id = await suggest(h, { exact: 'large increase in citations', suggest: 'large rise in citations' });
+  const edited = original.replace('increase in citations', 'increase in all citations');
+  h.editor.document = h.makeDoc(edited);
+  h.vscode.workspace.textDocuments[0] = h.editor.document;
+  h.seen.warningAnswer = undefined;
+  await h.seen.handlers['marginalia.accept'](id);
+  assert.match(h.seen.warnings.pop(), /text has changed/);
+  assert.deepStrictEqual([h.seen.applied.length, h.card(id).resolved], [0, false], 'cancelling changes nothing');
+  h.seen.warningAnswer = 'Accept anyway';
+  await h.seen.handlers['marginalia.accept'](id);
+  assert.strictEqual(sliceByRange(edited, h.seen.applied[0][0].range), 'large increase in all citations');
+
+  const gone = await suggest(h, { exact: 'We conclude that', suggest: 'So' });
+  h.editor.document = h.makeDoc(edited.replace('We conclude that ', ''));
+  h.vscode.workspace.textDocuments[0] = h.editor.document;
+  await h.seen.handlers['marginalia.accept'](gone);
+  assert.match(h.seen.infos.pop(), /could not be accepted/);
+  assert.deepStrictEqual([h.seen.applied.length, h.card(gone).resolved], [1, false]);
+});
+
+test('Accept all puts every open suggestion of a file in one edit, and Reject all closes them', async () => {
+  const h = await setup();
+  const ids = [await suggest(h, { exact: 'study how', suggest: 'ask how' }), await suggest(h, { exact: 'targeted grants', suggest: 'grants' })];
+  await h.send({ type: 'decideAll', file: 'main.tex', outcome: 'accepted' });
+  assert.deepStrictEqual(h.seen.applied[0].map((e) => [sliceByRange(original, e.range), e.text]), [['study how', 'ask how'], ['targeted grants', 'grants']]);
+  assert.ok(ids.every((id) => h.card(id).outcome === 'accepted'));
+  assert.strictEqual(h.card('a1').resolved, false, 'comments are left as they are');
+  const more = await suggest(h, { exact: 'main estimate', suggest: 'estimate' });
+  await h.seen.handlers['marginalia.rejectAll']('main.tex');
+  assert.strictEqual(h.card(more).outcome, 'rejected');
+  assert.strictEqual(h.seen.applied.length, 1);
+});
+
+test('Suggest edit starts from the selected text, or the line, and saves what is typed as the new text', async () => {
+  const h = await setup();
+  h.editor.selection = new Range(0, 13, 0, 27);
+  await h.seen.handlers['marginalia.suggestOnSelection']();
+  assert.deepStrictEqual(h.lastState().compose, { file: 'main.tex', line: 0, exact: 'funding shapes', suggest: 'funding shapes' });
+  const before = h.stored();
+  await h.send({ type: 'create', text: '', suggest: 'funding shapes' });
+  assert.strictEqual(h.stored(), before, 'an unchanged text is not a suggestion');
+  assert.match(h.seen.infos.pop(), /change the text/);
+  await h.send({ type: 'create', text: '', suggest: 'public funding shapes' });
+  const added = h.storedEvents().pop();
+  assert.deepStrictEqual([added.t, added.exact, added.suggest, added.text], ['thread', 'funding shapes', 'public funding shapes', '']);
+  assert.deepStrictEqual([h.card(added.id).change.removed, h.card(added.id).change.inserted], ['', 'public ']);
+  assert.strictEqual(h.tree.getTreeItem({ kind: 'thread', id: added.id }).label, 'Add "public"');
+
+  h.editor.selection = new Range(2, 3, 2, 3);
+  await h.seen.handlers['marginalia.suggestOnSelection']();
+  assert.strictEqual(h.lastState().compose.suggest, 'We conclude that targeted grants matter.');
+  await h.send({ type: 'create', text: 'Too strong.', suggest: '' });
+  const removal = h.storedEvents().pop();
+  assert.deepStrictEqual([removal.suggest, removal.text], ['', 'Too strong.']);
+  assert.match(h.tree.getTreeItem({ kind: 'thread', id: removal.id }).label, /^Delete "We conclude/);
 });
