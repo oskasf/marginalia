@@ -18,7 +18,7 @@ Select some text, leave a comment, and it shows up as a card in the margin. Co-a
 
 1. Install Marginalia and open your paper's folder.
 2. Select some text in a `.tex` file, then right-click and choose **Add comment on selection** (or press Ctrl+K Ctrl+M, Cmd+K Cmd+M on a Mac). Type your comment and press Enter.
-3. Commented text is highlighted. Hover over it to read, reply or resolve. Click the Marginalia icon in the activity bar to see every comment as a card.
+3. Commented text is highlighted. Hover over it to read, reply or resolve. Click the Marginalia icon in the activity bar to see the comments as cards. The cards show the file you're working on; switch to **All files** at the top to see every comment.
 
 To mark how important a comment is, click the coloured dot on its card and pick High (red), Medium (amber), Low (green) or Normal (purple). The highlight in your text and the scrollbar mark change to match. You can also pick one while writing a new comment, or from **Set importance** in the hover popup.
 
