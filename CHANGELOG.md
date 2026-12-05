@@ -1,8 +1,12 @@
 # Changelog
 
-## 0.1.6
+## 0.1.9
 
 - The comments file can now be moved or renamed with the new `marginalia.commentsFile` setting, for example to `.marginalia/comments.jsonl`. A relative path is inside the comments root, and a full path works too. The folder is created with your first comment, and when you change the setting Marginalia offers to move the comments already saved. The default is still `.comments.jsonl`.
+
+## 0.1.8
+
+- Suggested edits, like Overleaf's track changes. Select text and choose **Suggest edit on selection** (Ctrl+K Ctrl+E, Cmd+K Cmd+E on a Mac), type the new wording and press Enter. The old text is shown struck through and the new text after it, without changing the file. **Accept** puts the new text in the file and **Reject** discards it, from the card in the Review panel or the hover popup; **Accept all** and **Reject all** settle every suggestion in a file. Suggestions are stored in `.comments.jsonl` with a `suggest` field, so LLMs and scripts can write them too.
 
 ## 0.1.5
 

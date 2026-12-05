@@ -7,12 +7,23 @@ body {
 }
 
 .file {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   margin: 10px 2px 4px;
   font-size: 11px;
+}
+
+.file .name {
+  flex: 1;
   opacity: 0.7;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.file button.link {
+  margin: -5px -3px;
 }
 
 .card {
@@ -283,4 +294,47 @@ button.level.on {
   border-color: var(--vscode-focusBorder);
   background: var(--vscode-list-activeSelectionBackground, rgba(128, 128, 128, 0.2));
   color: var(--vscode-list-activeSelectionForeground, var(--vscode-foreground));
+}
+
+/* a suggested edit: the removed text struck through in red, the added text in green */
+.quote.change {
+  font-style: normal;
+  opacity: 1;
+  white-space: normal;
+  border-left-color: var(--vscode-marginalia-suggestOverviewRuler, #3fb950);
+}
+
+.quote.change .context {
+  opacity: 0.6;
+}
+
+.quote.change del {
+  color: var(--vscode-marginalia-suggestDeleteForeground, #f85149);
+  background: var(--vscode-marginalia-suggestDeleteBackground, rgba(248, 81, 73, 0.15));
+}
+
+.quote.change ins {
+  text-decoration: none;
+  color: var(--vscode-marginalia-suggestInsertForeground, #3fb950);
+  background: var(--vscode-marginalia-suggestInsertBackground, rgba(63, 185, 80, 0.15));
+}
+
+.card.resolved .quote.change del,
+.card.resolved .quote.change ins {
+  background: none;
+}
+
+button.link.accept {
+  font-weight: 600;
+}
+
+.outcome {
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+.label {
+  margin-top: 5px;
+  font-size: 11px;
+  opacity: 0.7;
 }

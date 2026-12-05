@@ -64,6 +64,7 @@ function createFake(dir) {
     infos: [],
     errors: [],
     warningAnswer: 'Delete',
+    applied: [],
   };
   const hook = (name) => (cb) => {
     seen.events[name] = cb;
@@ -83,6 +84,15 @@ function createFake(dir) {
       constructor(base, pattern) {
         this.base = base.fsPath;
         this.pattern = pattern;
+      }
+    },
+    // the edits it is given are kept in seen.applied by applyEdit
+    WorkspaceEdit: class {
+      constructor() {
+        this.replaces = [];
+      }
+      replace(uri, range, text) {
+        this.replaces.push({ uri, range, text });
       }
     },
     ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
@@ -138,6 +148,7 @@ function createFake(dir) {
         const name = pattern.endsWith('.jsonl') ? 'store' : 'files';
         return { onDidChange: hook(name + 'Change'), onDidCreate: hook(name + 'Create'), onDidDelete: hook(name + 'Delete'), dispose() {} };
       },
+      applyEdit: async (edit) => (seen.applied.push(edit.replaces), seen.applyResult ?? true),
       onDidChangeTextDocument: hook('change'),
       onDidOpenTextDocument: hook('open'),
       onDidCloseTextDocument: hook('close'),
