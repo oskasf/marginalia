@@ -57,18 +57,12 @@ async function activate(context) {
     overviewRulerColor: new vscode.ThemeColor('marginalia.suggestOverviewRuler'),
     overviewRulerLane: vscode.OverviewRulerLane.Right,
   });
-  // what a suggestion inserts is not in the file, so it is drawn after the text it replaces; line breaks in it are drawn as a symbol.
-  // Drawn text like this never wraps, so a long insertion is cut short here; the popup and the Review panel show all of it
-  const preview = (text) => {
-    const flat = text.replace(/\r?\n/g, ' \u21b5 ');
-    if ([...flat].length <= 40) return flat;
-    const cut = [...flat].slice(0, 32).join('');
-    return cut.slice(0, cut.lastIndexOf(' ') > 16 ? cut.lastIndexOf(' ') : cut.length).trimEnd() + ' \u2026';
-  };
-  const insertion = (range, text, gap) => ({
-    range,
-    renderOptions: { after: { contentText: preview(text), margin: gap ? '0 0 0 0.3ch' : undefined, color: new vscode.ThemeColor('marginalia.suggestInsertForeground'), backgroundColor: new vscode.ThemeColor('marginalia.suggestInsertBackground') } },
-  });
+  // what a suggestion inserts is not in the file, so it is drawn after the text it replaces as an inlay hint: unlike other drawn text, this
+  // follows word wrap. VS Code cuts a line's hints short past editor.inlayHints.maximumLength, which package.json lifts for LaTeX, Markdown
+  // and plain text; line breaks in the text are drawn as a symbol
+  const insertion = (range, text, gap) => ({ range, text: text.replace(/\r?\n/g, ' \u21b5 '), gap });
+  const hints = new Map(); // document uri -> the inserted text of its open suggested edits, as inlay hints
+  const hintsChanged = new vscode.EventEmitter();
 
   let data = new Map(); // id -> thread as read from .comments.jsonl
   let lastText; // the text data was parsed from, null when the file does not exist
@@ -299,7 +293,11 @@ async function activate(context) {
         for (const [level, style] of styles) editor.setDecorations(style, here.filter((m) => m.level === level).map((m) => m.range));
         const changes = enabled(editor.document) ? edits.get(rel) || [] : [];
         editor.setDecorations(struck, changes.map((e) => e.cut).filter((r) => !r.isEmpty));
-        editor.setDecorations(added, changes.map((e) => e.add));
+        editor.setDecorations(added, changes.map((e) => e.add.range));
+        const key = editor.document.uri.toString();
+        const was = JSON.stringify(hints.get(key) || []);
+        hints.set(key, changes.map((e) => e.add));
+        if (JSON.stringify(hints.get(key)) !== was) hintsChanged.fire();
       }
 
       if (changed) {
@@ -730,6 +728,19 @@ async function activate(context) {
     vscode.workspace.onDidCloseTextDocument(untrack),
     vscode.window.onDidChangeVisibleTextEditors((editors) => editors.forEach((e) => touch(e.document.uri))),
     vscode.window.onDidChangeActiveTextEditor(setFileKey),
+    vscode.languages.registerInlayHintsProvider(
+      { scheme: 'file' },
+      {
+        onDidChangeInlayHints: hintsChanged.event,
+        provideInlayHints: (doc) =>
+          (enabled(doc) ? hints.get(doc.uri.toString()) || [] : []).map((add) => {
+            const hint = new vscode.InlayHint(add.range.start, add.text);
+            hint.paddingLeft = add.gap;
+            hint.tooltip = 'Suggested text';
+            return hint;
+          }),
+      }
+    ),
     vscode.languages.registerHoverProvider(
       { scheme: 'file' },
       {

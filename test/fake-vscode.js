@@ -97,6 +97,12 @@ function createFake(dir) {
     },
     ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
     OverviewRulerLane: { Right: 4 },
+    InlayHint: class {
+      constructor(position, label) {
+        this.position = position;
+        this.label = label;
+      }
+    },
     Hover: class {
       constructor(contents, range) {
         this.contents = contents;
@@ -180,6 +186,7 @@ function createFake(dir) {
       showQuickPick: async (items, options) => ((seen.quickPick = { items, options }), seen.pickAnswer && items.find(seen.pickAnswer)),
     },
     languages: {
+      registerInlayHintsProvider: (selector, provider) => ((seen.providers.inlay = provider), { dispose() {} }),
       registerHoverProvider: (selector, provider) => ((seen.hoverSelector = selector), (seen.providers.hover = provider), { dispose() {} }),
       // like VS Code's globs, * also matches names that start with a dot
       match: (selector, doc) =>

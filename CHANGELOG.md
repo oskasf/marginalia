@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.12
+
+- The new text of a suggested edit is shown in full in the editor again, and now follows word wrap: with wrapping on it wraps onto the next lines, with it off it runs on to the right as normal text does. It is drawn the way VS Code draws inlay hints, so it takes their colours (`editorInlayHint.foreground` and `editorInlayHint.background`). For LaTeX, Markdown and plain text files Marginalia lifts VS Code's length limit on inlay hints (`editor.inlayHints.maximumLength`); for other file types set it to 0 yourself to see long suggestions in full.
+
 ## 0.1.11
 
 - Suggested edits are easier to read. They use your theme's diff colours, softer than before and right in light and dark themes, and long edits wrap in the Review panel. In the editor, where drawn text can't wrap, a long insertion shows its first few words and the hover popup and Review panel show all of it. A long author name on a card no longer pushes the buttons off the edge.
