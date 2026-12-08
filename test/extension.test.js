@@ -65,6 +65,7 @@ async function setup(tweak) {
     lastState,
     lastPost: () => posted[posted.length - 1],
     card: (id) => lastState().cards.find((c) => c.id === id),
+    hintsIn: (doc = editor.document) => seen.providers.inlay.provideInlayHints(doc),
     hoverAt: (line, character, doc = editor.document) => seen.providers.hover.provideHover(doc, { line, character }),
     tree: seen.views['marginalia.threads']?.treeDataProvider,
     storage: seen.views['marginalia.storage']?.treeDataProvider,
@@ -661,8 +662,8 @@ test('a suggested edit written into the comments file shows the removed text str
   const id = await suggest(h, { exact: 'large increase', suggest: 'modest increase', text: 'Overstated.' });
   assert.deepStrictEqual(decorations(h, 'struck').map((r) => sliceByRange(original, r)), ['large']);
   const [add] = decorations(h, 'added');
-  assert.strictEqual(add.renderOptions.after.contentText, 'modest');
-  assert.deepStrictEqual(add.range.start, { line: 1, character: sentence.indexOf('large') + 5 });
+  assert.deepStrictEqual(add.start, { line: 1, character: sentence.indexOf('large') + 5 });
+  assert.deepStrictEqual(h.hintsIn().map((x) => [x.label, x.position, x.paddingLeft]), [['modest', add.start, true]], 'the new text is an inlay hint, so it follows word wrap');
   const highlight = [...h.editor.styles].find(([type]) => type.options.backgroundColor?.id === 'marginalia.highlightBackground')[1];
   assert.deepStrictEqual(highlight.map((r) => sliceByRange(original, r)), [sentence, 'targeted grants matter'], 'the suggestion is not highlighted like a comment');
   assert.deepStrictEqual(h.card(id).change, { removed: 'large', inserted: 'modest', before: 'main estimate is a ', after: ' increase in citations for' }, 'with a few words on each side for the card');
@@ -673,6 +674,16 @@ test('a suggested edit written into the comments file shows the removed text str
   assert.match(popup, /Remove ~~large~~, add \*\*modest\*\*/);
   assert.match(popup, /Overstated\./);
   assert.doesNotMatch(popup, /Resolve/);
+});
+
+test('a long suggested edit is drawn in full, VS Code is told not to cut it short in LaTeX, and it goes away once settled', async () => {
+  const h = await setup();
+  const long = 'a substantial and statistically robust\nincrease of roughly twelve percent, which survives every alternative control we tried';
+  const id = await suggest(h, { exact: 'large increase', suggest: long });
+  assert.deepStrictEqual(h.hintsIn().map((x) => x.label), [h.card(id).change.inserted.replace('\n', ' \u21b5 ')]);
+  assert.strictEqual(require('../package.json').contributes.configurationDefaults['[latex]']['editor.inlayHints.maximumLength'], 0);
+  await h.send({ type: 'decide', id, outcome: 'rejected' });
+  assert.deepStrictEqual(h.hintsIn(), []);
 });
 
 test('accepting a suggested edit puts its text in the file and marks it accepted, and rejecting leaves the file alone', async () => {
