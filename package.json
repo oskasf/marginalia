@@ -14,7 +14,7 @@
     "track changes",
     "suggestions"
   ],
-  "version": "0.1.10",
+  "version": "0.1.11",
   "license": "MIT",
   "icon": "media/icon.png",
   "galleryBanner": {
@@ -229,40 +229,40 @@
         "id": "marginalia.suggestDeleteForeground",
         "description": "Text that a suggested edit removes.",
         "defaults": {
-          "dark": "#F85149",
-          "light": "#CF222E",
-          "highContrast": "#F85149",
-          "highContrastLight": "#CF222E"
+          "dark": "descriptionForeground",
+          "light": "descriptionForeground",
+          "highContrast": "descriptionForeground",
+          "highContrastLight": "descriptionForeground"
         }
       },
       {
         "id": "marginalia.suggestDeleteBackground",
         "description": "Background of text that a suggested edit removes.",
         "defaults": {
-          "dark": "#F8514926",
-          "light": "#CF222E1A",
-          "highContrast": "#F8514926",
-          "highContrastLight": "#CF222E1A"
+          "dark": "diffEditor.removedTextBackground",
+          "light": "diffEditor.removedTextBackground",
+          "highContrast": "diffEditor.removedTextBackground",
+          "highContrastLight": "diffEditor.removedTextBackground"
         }
       },
       {
         "id": "marginalia.suggestInsertForeground",
         "description": "Text that a suggested edit adds, shown after the text it replaces.",
         "defaults": {
-          "dark": "#3FB950",
-          "light": "#1A7F37",
-          "highContrast": "#3FB950",
-          "highContrastLight": "#1A7F37"
+          "dark": "editor.foreground",
+          "light": "editor.foreground",
+          "highContrast": "editor.foreground",
+          "highContrastLight": "editor.foreground"
         }
       },
       {
         "id": "marginalia.suggestInsertBackground",
         "description": "Background of text that a suggested edit adds.",
         "defaults": {
-          "dark": "#3FB95026",
-          "light": "#1A7F371A",
-          "highContrast": "#3FB95026",
-          "highContrastLight": "#1A7F371A"
+          "dark": "diffEditor.insertedTextBackground",
+          "light": "diffEditor.insertedTextBackground",
+          "highContrast": "diffEditor.insertedTextBackground",
+          "highContrastLight": "diffEditor.insertedTextBackground"
         }
       },
       {

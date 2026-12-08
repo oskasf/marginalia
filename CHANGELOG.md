@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.11
+
+- Suggested edits are easier to read. They use your theme's diff colours, softer than before and right in light and dark themes, and long edits wrap in the Review panel. In the editor, where drawn text can't wrap, a long insertion shows its first few words and the hover popup and Review panel show all of it. A long author name on a card no longer pushes the buttons off the edge.
+
 ## 0.1.10
 
 - The Review panel now shows the comments and suggested edits on the file you're working on, and follows you as you switch files. Buttons at the top switch between **This file** and **All files**, with a count of open ones on each, and a link at the bottom says how many open comments are on other files. Glancing at a file that can't have comments, such as settings, leaves the panel where it was. In **All files**, the file you're working on comes first.

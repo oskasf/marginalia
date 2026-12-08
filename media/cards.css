@@ -59,10 +59,15 @@ body {
 }
 
 .author {
+  min-width: 0;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .meta {
+  flex-shrink: 0;
   font-size: 11px;
   opacity: 0.6;
 }
@@ -296,27 +301,39 @@ button.level.on {
   color: var(--vscode-list-activeSelectionForeground, var(--vscode-foreground));
 }
 
-/* a suggested edit: the removed text struck through in red, the added text in green */
+/* a suggested edit: the removed text struck through and faded, the added text on a soft tint, both in the theme's diff colours.
+   Long edits wrap, breaking long words or LaTeX commands where needed */
 .quote.change {
   font-style: normal;
   opacity: 1;
   white-space: normal;
-  border-left-color: var(--vscode-marginalia-suggestOverviewRuler, #3fb950);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  border-left-color: var(--vscode-marginalia-suggestOverviewRuler, var(--vscode-focusBorder));
 }
 
 .quote.change .context {
   opacity: 0.6;
 }
 
+.quote.change del,
+.quote.change ins {
+  padding: 1px 2px;
+  border-radius: 3px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
 .quote.change del {
-  color: var(--vscode-marginalia-suggestDeleteForeground, #f85149);
-  background: var(--vscode-marginalia-suggestDeleteBackground, rgba(248, 81, 73, 0.15));
+  color: var(--vscode-marginalia-suggestDeleteForeground, var(--vscode-descriptionForeground));
+  background: var(--vscode-marginalia-suggestDeleteBackground, var(--vscode-diffEditor-removedTextBackground));
+  text-decoration-color: color-mix(in srgb, currentColor 60%, transparent);
 }
 
 .quote.change ins {
   text-decoration: none;
-  color: var(--vscode-marginalia-suggestInsertForeground, #3fb950);
-  background: var(--vscode-marginalia-suggestInsertBackground, rgba(63, 185, 80, 0.15));
+  color: var(--vscode-marginalia-suggestInsertForeground, var(--vscode-foreground));
+  background: var(--vscode-marginalia-suggestInsertBackground, var(--vscode-diffEditor-insertedTextBackground));
 }
 
 .card.resolved .quote.change del,
