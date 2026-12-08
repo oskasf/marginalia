@@ -57,10 +57,17 @@ async function activate(context) {
     overviewRulerColor: new vscode.ThemeColor('marginalia.suggestOverviewRuler'),
     overviewRulerLane: vscode.OverviewRulerLane.Right,
   });
-  // what a suggestion inserts is not in the file, so it is drawn after the text it replaces; line breaks in it are drawn as a symbol
+  // what a suggestion inserts is not in the file, so it is drawn after the text it replaces; line breaks in it are drawn as a symbol.
+  // Drawn text like this never wraps, so a long insertion is cut short here; the popup and the Review panel show all of it
+  const preview = (text) => {
+    const flat = text.replace(/\r?\n/g, ' \u21b5 ');
+    if ([...flat].length <= 40) return flat;
+    const cut = [...flat].slice(0, 32).join('');
+    return cut.slice(0, cut.lastIndexOf(' ') > 16 ? cut.lastIndexOf(' ') : cut.length).trimEnd() + ' \u2026';
+  };
   const insertion = (range, text, gap) => ({
     range,
-    renderOptions: { after: { contentText: text.replace(/\r?\n/g, ' \u21b5 '), margin: gap ? '0 0 0 0.3ch' : undefined, color: new vscode.ThemeColor('marginalia.suggestInsertForeground'), backgroundColor: new vscode.ThemeColor('marginalia.suggestInsertBackground') } },
+    renderOptions: { after: { contentText: preview(text), margin: gap ? '0 0 0 0.3ch' : undefined, color: new vscode.ThemeColor('marginalia.suggestInsertForeground'), backgroundColor: new vscode.ThemeColor('marginalia.suggestInsertBackground') } },
   });
 
   let data = new Map(); // id -> thread as read from .comments.jsonl
